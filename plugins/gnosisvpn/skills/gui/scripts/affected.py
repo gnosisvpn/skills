@@ -42,9 +42,14 @@ changed = subprocess.run(
     check=True, capture_output=True, text=True,
 ).stdout.split()
 
-# Reverse import graph of src/ at head (the working tree must be at head).
+# Reverse import graph of src/ at head (the working tree must be at head); re-exports and dynamic imports count as imports.
 # importers[target][importer] = set of names imported, or {"*"} for default/namespace/side-effect.
-imp = re.compile(r"""import\s+(type\s+)?([^;]*?)\s*from\s*["']([^"']+)["']|import\s*["']([^"']+)["']""", re.S)
+imp = re.compile(
+    r"""import\s+(type\s+)?([^;]*?)\s*from\s*["']([^"']+)["']"""
+    r"""|import\s*\(?\s*["']([^"']+)["']"""
+    r"""|export\s+(type\s+)?(\{[^}]*\}|\*(?:\s+as\s+\w+)?)\s*from\s*["']([^"']+)["']""",
+    re.S,
+)
 
 
 def resolve(f: Path, spec: str):
@@ -83,10 +88,11 @@ for f in list(src.rglob("*.ts")) + list(src.rglob("*.tsx")):
         continue
     me = str(f.relative_to(repo))
     for m in imp.finditer(f.read_text(errors="ignore")):
-        if m.group(1):  # import type
+        if m.group(1) or m.group(5):  # type-only import or re-export
             continue
-        spec = m.group(3) or m.group(4)
-        names = bindings(m.group(2)) if m.group(3) else {"*"}
+        clause = m.group(2) if m.group(3) else m.group(6)
+        spec = m.group(3) or m.group(4) or m.group(7)
+        names = bindings(clause) if clause is not None else {"*"}
         target = resolve(f, spec)
         if target and names:
             importers.setdefault(target, {}).setdefault(me, set()).update(names)

@@ -14,7 +14,8 @@ git -C <repo> worktree remove --force /tmp/pr-head
 
 `affected.py` walks the PR's changed `src/` files up the static import graph
 and stops at the views each state in `states.tsv` renders. On the first hop it
-follows only the exports the diff touches, and it skips type-only imports.
+follows only the exports the diff touches. It counts re-exports (`export …
+from`) and dynamic `import()` as imports and skips type-only ones.
 For each candidate it prints the path that picked it.
 
 Its list is candidates, not the answer:
