@@ -1,0 +1,17 @@
+{
+  "name": "gnosisvpn-marketplace",
+  "plugins": [
+    {
+      "name": "gnosisvpn",
+      "source": {
+        "source": "local",
+        "path": "./plugins/gnosisvpn"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

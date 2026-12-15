@@ -1,0 +1,11 @@
+{
+  "name": "gnosisvpn",
+  "description": "Skills for debugging, benchmarking and testing Gnosis VPN (client, exit server, testenv and desktop app).",
+  "version": "0.1.0",
+  "author": {
+    "name": "Gnosis VPN"
+  },
+  "repository": "https://github.com/gnosisvpn/skills",
+  "license": "MIT",
+  "skills": "./skills/"
+}

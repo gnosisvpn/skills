@@ -1,0 +1,38 @@
+# Payments and funding
+
+## PIX flow
+The exit requests a deposit when the WG session opens. The worker pays from
+the PIX pool through the Curvy relayer side-car; the exit serves once it sees
+the deposit on chain. The exit is paid per downstream packet via deposits to
+a stealth address, swept into its Safe. Mismatched pool or price between
+client and exit means no settlement; a mismatched curve suite gives "refusing
+a client offering a PIX curve suite"; `UnacceptablePixParams` is a quota
+outside the exit's 0 to 1 MiB limit. Curvy shield needs
+`HOPRD_CURVY_SCOPE_AGGREGATOR`, otherwise the first shield fails with
+`NonExistentKey()`.
+
+Pool funding is separate: `fundpixpool` shields wxHOPR from the Safe into the
+pool (state-changing).
+
+## Observing it on the client
+- `status`: `Connecting.step = Paying{Requested}` then `Paying{Sent}`;
+  `phase=AwaitingPayment` is the hold; `connection.pix`
+  (`PixChunkStats{phase,chunk_bytes,bytes_bought,bytes_left}`).
+- `nerd-stats`: `PixCounters{chunks_committed,chunks_paid,chunks_failed,cost}`.
+- "Payment arrived" has no log line of its own. It is the first successful
+  tunnel ping after the hold. Lines: `exit holds the handshake until it
+  confirms the payment`, `holding user traffic until the exit confirms the
+  payment`, `ping through the tunnel failed - will retry`, `PIX deposit failed
+  during payment hold`. Time from AwaitingPayment start to Connected is the
+  practical payment latency; on-chain confirmation needs a chain query.
+
+## Funding state
+`status .data.run_mode.funding_status` has `traffic` and `gas`; both must be
+`Good`. `ctl balance` shows balances.
+
+## Safe balance and allowance
+A `funding_status` other than `Good` means the Safe lacks wxHOPR balance or
+allowance for the channels contract, or the node lacks xDAI for gas
+(inferred; confirm with `ctl balance`). Funding and allowance changes are
+state-changing and belong to the user: write the exact action, never run it.
+Safe owner keys are secrets: never fetch them.
