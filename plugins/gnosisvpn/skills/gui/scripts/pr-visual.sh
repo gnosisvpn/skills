@@ -32,10 +32,6 @@ for side in base head; do
   rm -rf "$WT/$side/.claude/skills/run-gnosis-vpn-app"
   mkdir -p "$WT/$side/.claude/skills"
   git -C "$REPO" archive "$HEAD" .claude/skills/run-gnosis-vpn-app | tar -x -C "$WT/$side"
-  # Reuse the repo's installed packages; a lockfile change is re-installed by shoot.sh.
-  if [ -d "$REPO/node_modules" ] && cmp -s "$REPO/deno.lock" "$WT/$side/deno.lock"; then
-    ln -s "$REPO/node_modules" "$WT/$side/node_modules"
-  fi
   git -C "$WT/$side" rev-parse --short HEAD >"$OUT/$side.commit"
   bash "$HERE/shoot.sh" "$WT/$side" "$OUT/$side" "$@" >/dev/null
 done

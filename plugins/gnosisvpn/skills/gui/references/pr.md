@@ -45,8 +45,8 @@ bash <skill>/scripts/pr-visual.sh <repo> "$base" pr-<n> <out-dir> <state-id>...
 ```
 
 The script checks out base and head in throwaway worktrees, so the repo's own
-checkout stays as it is. It reuses `node_modules` when the lockfiles match and
-otherwise runs `deno install`. Both sides use the **PR head's**
+checkout stays as it is. Each worktree gets its own `deno install`: the
+checkout's `node_modules` may hold packages its lockfile no longer names. Both sides use the **PR head's**
 `.claude/skills/run-gnosis-vpn-app` (shim and driver), so only the app differs;
 each side builds its fixtures from its own `src/services/fixtures`. It runs
 `shoot.sh` on each side, light and dark, one Vite at a time. It writes:
