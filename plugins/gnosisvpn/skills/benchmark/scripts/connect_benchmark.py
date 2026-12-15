@@ -399,8 +399,9 @@ def main(argv=None) -> int:
         return 2
 
     rc, sobj, _ = ctl.run("status")
-    if parse_status(sobj)["type"] not in ("disconnected", ""):
-        print("refused: client is not disconnected (another session or VPN is active)", file=sys.stderr)
+    current = parse_status(sobj)["type"]
+    if rc != 0 or current != "disconnected":
+        print(f"refused: client status is {current or 'unreadable'}, not disconnected", file=sys.stderr)
         return 2
 
     def _on_signal(signum, _frame):

@@ -46,7 +46,9 @@ elif c == "disconnect":
     st["disconnects"] += 1; st["mode"] = "idle"; save()
     print(json.dumps({"type": "disconnect", "data": "Disconnecting"}))
 elif c == "status":
-    if st["mode"] == "idle":
+    if st["mode"] == "garbage":
+        print("not json")
+    elif st["mode"] == "idle":
         print(json.dumps(conn(type="disconnected")))
     else:
         seq = sc["sequence"]
@@ -190,6 +192,15 @@ class FakeCtlCase(unittest.TestCase):
         labels = [p["label"] for p in sample["phases"]]
         self.assertIn("securing", labels)
         self.assertNotIn("/", "".join(labels))
+
+    def test_refuses_when_status_unreadable(self):
+        self.scenario(destinations=["node-a"])
+        Path(os.environ["FAKE_STATE"]).write_text(
+            json.dumps({"mode": "garbage", "idx": 0, "connects": 0, "disconnects": 0}))
+        rc, _, err = self.run_main("--yes-spend", "--runs", "1", "--max-connects", "1")
+        self.assertEqual(rc, 2)
+        self.assertIn("unreadable", err)
+        self.assertEqual(self.state()["connects"], 0)
 
 
 class UnitCase(unittest.TestCase):
