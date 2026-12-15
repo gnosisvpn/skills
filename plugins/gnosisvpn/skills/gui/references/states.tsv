@@ -1,0 +1,38 @@
+# Every capturable state. Columns (tab-separated):
+# id	views	width	query	steps
+# views: files under src/ that render the state; affected.py stops at these.
+# width: viewport width (height is always 612).
+# query: fixture.py query (status=, balance=, settings=, raw=1); theme is added per run.
+# steps: JS run in the page after load (click(label) is predefined), separated by " ;; ", each followed by a 1.5 s wait.
+service-not-running	screens/main/ServiceNotRunning.tsx	360	status=serviceNotRunning	
+initialization	screens/main/Initialization.tsx,components/StartupIssueBanner.tsx	360	status=status_init	
+onboarding	screens/main/Onboarding.tsx,components/onboarding/Fund.tsx,components/onboarding/SendAtLeastRow.tsx	360	status=status_preparing_safe	
+onboarding-recommendation	screens/main/Onboarding.tsx,components/onboarding/Fund.tsx,components/onboarding/SendAtLeastRow.tsx	360	status=status_preparing_safe_with_recommendation	
+sync-deploying	screens/main/Synchronization.tsx,components/SyncAnimation.tsx	360	status=status_deploying_safe	
+sync-warmup	screens/main/Synchronization.tsx,components/SyncAnimation.tsx	360	status=status_warmup	
+sync-looking-for-exits	screens/main/Synchronization.tsx,components/SyncAnimation.tsx	360	status=status_running&raw=1	
+main-disconnected	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx	360	status=status_running	
+main-connecting	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx,components/exitNode/ConnectStage.tsx	360	status=status_connecting	
+main-connected	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx	360	status=status_connected	
+main-stalled	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx	360	status=status_connected_stalled	
+main-reconnecting	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx,components/exitNode/ConnectStage.tsx	360	status=status_reconnecting	
+main-restarting	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx	360	status=status_restarting	
+main-shutdown	screens/main/MainScreen.tsx,components/exitNode/LocationHero.tsx	360	status=status_shutdown	
+main-no-exits	screens/main/MainScreen.tsx,components/exitNode/LocationNotice.tsx	360	status=status_not_running&raw=1	
+main-in-use	screens/main/MainScreen.tsx	360	status=inUseByOtherUser	
+main-other-vpn	screens/main/MainScreen.tsx,components/common/Banner.tsx	360	status=status_other_vpn_active	
+main-channel-maintenance	screens/main/MainScreen.tsx,components/common/Banner.tsx	360	status=status_channel_maintenance_unavailable	
+main-low-balance	screens/main/MainScreen.tsx,components/common/Banner.tsx	360	status=status_running&balance=balance_response_with_issues	
+main-advanced-connected	screens/main/MainScreen.tsx,components/exitNode/LocationCard.tsx,components/exitNode/ExitDiagnostics.tsx	360	status=status_connected&settings=%7B%22advancedView%22%3Atrue%2C%22showDetailedMetrics%22%3Atrue%7D	
+connect-cost-confirm	components/exitNode/ExitCost.tsx,components/common/Checkbox.tsx	360	status=status_running	click("Connect")
+exit-list	components/exitNode/ExitNodeList.tsx,components/exitNode/LocationRow.tsx,components/exitNode/LocationTags.tsx	360	status=status_running	click("More locations")
+settings-general	screens/settings/SettingsPage.tsx,screens/settings/GeneralTab.tsx,components/settings/AccountId.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "general")
+settings-usage	screens/settings/SettingsPage.tsx,screens/settings/UsageTab.tsx,components/settings/BalanceBreakdown.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "usage")
+settings-usage-low-balance	screens/settings/UsageTab.tsx,components/settings/BalanceBreakdown.tsx,components/settings/TokenNote.tsx	360	status=status_running&balance=balance_response_with_issues	__GVPN_FIRE_EVENT__("settings:open", "usage")
+settings-about	screens/settings/AboutPage.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "general") ;; click("About")
+settings-update	screens/settings/UpdatePage.tsx,components/common/UpdateStatusCard.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "general") ;; click("Update")
+check-update-modal	components/CheckUpdateModal.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "general") ;; click("Update") ;; click("Check now")
+export-logs-modal	components/ExportLogsModal.tsx	360	status=status_running	__GVPN_FIRE_EVENT__("settings:open", "general") ;; click("Export")
+traffic-pane	components/traffic/TrafficPane.tsx,components/traffic/TrafficGlobe.tsx,components/traffic/TrafficReadout.tsx,components/traffic/TrafficLegend.tsx	820	status=status_connected	__GVPN_FIRE_EVENT__("traffic:open")
+main-pin-light	index.tsx,utils/theme.ts	360	status=status_running&settings=%7B%22theme%22%3A%22light%22%7D	
+main-pin-dark	index.tsx,utils/theme.ts	360	status=status_running&settings=%7B%22theme%22%3A%22dark%22%7D	

@@ -1,0 +1,85 @@
+name: Test gnosisvpn skills
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  merge_group:
+  # The app moves without touching this repo; a weekly run surfaces catalogue drift.
+  schedule:
+    - cron: "0 6 * * 1"
+concurrency:
+  group: test-gnosisvpn-skills-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+permissions: {}
+jobs:
+  unit:
+    name: Unit (Python ${{ matrix.python }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python:
+          - "3.11"
+          - "3.12"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Run the benchmark tests
+        run: python3 -I plugins/gnosisvpn/skills/benchmark/scripts/test_connect_benchmark.py
+  app-catalog:
+    name: GUI states match the app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check out the app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: gnosis/gnosis_vpn-app
+          ref: main
+          path: app
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check states.tsv against the app
+        run: python3 -I plugins/gnosisvpn/skills/gui/scripts/check_states.py app
+  shellcheck:
+    name: Shellcheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run shellcheck
+        run: shellcheck -S warning plugins/gnosisvpn/skills/gui/scripts/*.sh
+  merge-gate:
+    name: Merge gate
+    if: always()
+    needs: [unit, app-catalog, shellcheck]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
+        with:
+          jobs: ${{ toJSON(needs) }}
