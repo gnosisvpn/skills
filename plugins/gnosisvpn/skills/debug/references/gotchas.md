@@ -1,8 +1,9 @@
 # Gotchas
 
 ## Version mismatch
-hoprd and gnosis_vpn-client must be built against the same hopr-lib commit.
-A mismatch shows as "invalid start protocol version", `Message.version`
+hoprd and gnosis_vpn-client must speak the same HOPR wire protocol. Compare
+the `hoprnet` rev that the deployed hoprd pins with the one in the client's
+`Cargo.lock`, not either repo's main. A mismatch shows as "invalid start protocol version", `Message.version`
 deserialize errors and destinations stuck at "Needs channel" (check in the
 testenv README). The IPC protocol version must also match between ctl and
 root.

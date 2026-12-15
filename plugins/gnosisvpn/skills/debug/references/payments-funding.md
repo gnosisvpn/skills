@@ -16,7 +16,13 @@ connect. In testenv only, a Curvy shield needs
 shield fails with `NonExistentKey()`.
 
 Pool funding is separate: `fundpixpool` shields wxHOPR from the Safe into the
-pool (state-changing).
+pool (state-changing). The pool does not refill itself when it runs low
+mid-session; an empty pool shows as `InsufficientFunds` or a deposit that
+never goes out.
+
+An exit claims a deposit only after serving most of its chunk. A session
+that ends early leaves the deposit unclaimed by the exit: that is the
+design, not lost funds.
 
 ## Observing it on the client
 - `status`: `Connecting.step = Paying{Requested}` then `Paying{Sent}`;

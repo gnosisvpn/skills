@@ -15,7 +15,10 @@ address>-<4-char hash>` for discovered exits; the client picks one with
 `ctl connect <id>`.
 
 ## Capacity
-Capacity is the size of `allowed_client_ips`. A cleanup job drops clients
+The server's slot count is the size of `allowed_client_ips`. Deployments
+size that range and shape per-peer bandwidth outside the server, so an
+exit's capacity and throughput ceiling are deployment settings: ask the
+operator rather than reading them from the server code. A cleanup job drops clients
 without a handshake within `client_handshake_timeout_s` (default 300), run
 every `client_cleanup_interval_s` (default 180). Status reports
 `slots{total,available,connected}` and `clients_outside_of_slots_range`.
@@ -30,6 +33,8 @@ every `client_cleanup_interval_s` (default 180). Status reports
 - `config.toml`: `allowed_client_ips{start,end}`, `wireguard_config_path`,
   optional `endpoint`, the two timeouts above. The WG conf holds the private
   key: do not read it.
+- Exits deploy from `gnosis_vpn-server` release tags, so a server fix
+  reaches the fleet only after a release.
 - CLI (root): `gnosis_vpn-server -c config.toml status --json`;
   `register <PUBKEY>` is state-changing.
 - `serve --sync-wg-interface` makes the server own the WireGuard interface

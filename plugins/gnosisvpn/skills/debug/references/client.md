@@ -56,6 +56,24 @@ the node is down), `nerd-stats`, `info` (returns `version`,
 - Mutating commands (`connect`, `disconnect`, `start-client`, `mode`,
   `fundpixpool`, `refuel`) need user authorization.
 
+## Startup and run mode
+`status .data.run_mode.type` walks `init` → `preparing_safe` (waiting for
+funds; shows node address and balances) → `deploying_safe` → `warmup` →
+`running`, plus `shutdown`, `restarting`, `not_running`. `init`,
+`preparing_safe` and `warmup` carry `issue{kind,message,since}` when a step
+keeps failing; `since` is the first failure of the streak. Kinds come from
+`edgli`'s classification of Blokli and chain errors:
+
+- `unreachable`: DNS, connect or TLS failed: the user's network, proxy,
+  firewall or captive portal.
+- `service_unavailable`: Blokli answers but is unhealthy or slow.
+- `incompatible`: Blokli's answer cannot be parsed: this client needs an
+  update, or Blokli changed.
+- `other`.
+
+`mode` is `normal` (configured plus discovered exits) or `bootstrap` (only
+the config's bootstrap exits and relays); switching restarts the worker.
+
 ## Worker lifecycle
 `start-client 1h` as a normal user first, otherwise `WorkerOffline` (exit
 code 69; `WorkerRestarting` is 75). Root cannot own a worker
@@ -103,7 +121,8 @@ InsufficientFunds, TunnelUnverified, Internal.
 
 ## Logs, config, data
 - Root log: `--log-file` / `GNOSISVPN_LOG_FILE`, else stdout. The packaged
-  path is set by the installer, not the client. Use `ctl info -o json` for the real paths.
+  path is set by the installer, not the client (see
+  [installer](installer.md#logs)). Use `ctl info -o json` for the real paths.
 - Worker log `worker.log.YYYY-MM-DD`, daily, 7 kept. Linux
   `~/.local/state/gnosisvpn`, macOS `~/Library/Logs/GnosisVPN`.
 - Data: Linux `~/.local/share/gnosisvpn`, macOS `~/Library/Application

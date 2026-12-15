@@ -2,7 +2,8 @@
 name: debug
 description: >
   Diagnose Gnosis VPN product failures: the client (root, worker, ctl), exit
-  server, desktop app interplay, local testenv, and PIX payment and funding
+  server, desktop app interplay, installer and toolkit (versions, network
+  config, identities, logs), local testenv, and PIX payment and funding
   state. HOPR protocol internals (sessions,
   channels, SURBs, routing, tickets) belong to hopr:debug.
 ---
@@ -11,7 +12,9 @@ description: >
 
 Scope is the application layer on top of HOPR: `gnosis_vpn-client` (root
 service, user worker, `gnosis_vpn-ctl`), `gnosis_vpn-server` (exit),
-`gnosis_vpn-app` (desktop UI) and `gnosis_vpn-testenv` (local environment).
+`gnosis_vpn-app` (desktop UI), the `gnosis_vpn` installer with its toolkit
+(`gnosis_vpn-migrate`, updater) and `gnosis_vpn-testenv` (local
+environment).
 
 Read-only by default. Restarts, config changes, funding, Safe transactions,
 connecting (it spends funds and changes routing) and anything state-changing
@@ -34,6 +37,9 @@ counterpart is hoprnet/hoprnet#8410.
 
 | Symptom | Start with |
 | --- | --- |
+| Stuck in Init / Warmup with an issue (Unreachable, ServiceUnavailable, Incompatible) | [client](references/client.md#startup-and-run-mode) |
+| Stuck at "Fund your VPN" / PreparingSafe | [client](references/client.md#startup-and-run-mode), [payments-funding](references/payments-funding.md) |
+| Missing identity, wrong network, empty log export, version questions | [installer](references/installer.md) |
 | `WorkerOffline` / exit code 69 | [client](references/client.md#worker-lifecycle): `start-client` as a normal user |
 | Connect never completes, stuck phase | [client](references/client.md#connect-flow), then worker log |
 | Repeated "retrying in place", worker restarts | [client](references/client.md#retries-and-timeouts) |
@@ -48,8 +54,10 @@ counterpart is hoprnet/hoprnet#8410.
 ## Workflow
 
 1. Pin the deployed versions (client, ctl, root, hoprd, server) and network
-   (the `<net>` in `networks/<net>`, and whether it is dev, staging or prod).
-   Read the deployed tag, not `main`.
+   (the `config.toml` symlink target, and whether it is dev, staging or
+   prod). The installer version is not the client version: see
+   [installer](references/installer.md#versions). Read the deployed tag,
+   not `main`.
 2. Capture `gnosis_vpn-ctl -o json status` and `info`, then the worker log
    around the failure. Prefer existing captures and read-only queries.
 3. Locate the first failed boundary: app, ctl/IPC, root, worker connect
