@@ -3,7 +3,9 @@
 `states.tsv` (in this folder) lists every state `shoot.sh` captures, by id. Each row gives
 the views that render it, the width, the `fixture.py` query and any click
 steps. Add a row when a change needs data no row has, and say so in the
-report.
+report. CI runs `scripts/check_states.py` against the app's main on every PR
+and weekly, so a renamed view or fixture fails there instead of silently
+widening `affected.py` to every state.
 
 ## fixture.py queries
 
