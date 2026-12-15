@@ -17,12 +17,19 @@ if ! command -v deno >/dev/null; then
 fi
 # The driver runs `chromium`; in an orb, agent-browser's Chrome stands in.
 if ! command -v chromium >/dev/null; then
-  chrome=$(ls -d "$HOME"/.agent-browser/browsers/chrome-*/chrome 2>/dev/null | tail -1)
+  chrome=
+  for candidate in "$HOME"/.agent-browser/browsers/chrome-*/chrome; do
+    [ -x "$candidate" ] && chrome=$candidate
+  done
   [ -n "$chrome" ] || { echo "no chromium on PATH" >&2; exit 1; }
   BIN=$(mktemp -d); ln -s "$chrome" "$BIN/chromium"; export PATH="$BIN:$PATH"
 fi
 [ -d "$REPO/node_modules" ] || (cd "$REPO" && deno install >/dev/null)
-[ "${1:-}" = all ] && set -- $(grep -v '^#' "$CATALOG" | cut -f1)
+# A read loop, not mapfile: macOS ships bash 3.2.
+if [ "${1:-}" = all ]; then
+  set --
+  while IFS= read -r id; do set -- "$@" "$id"; done < <(grep -v '^#' "$CATALOG" | cut -f1)
+fi
 
 # One Vite for the whole run; the driver reuses a server already on :1420.
 # bash's /dev/tcp works on Linux and macOS, unlike ss.
