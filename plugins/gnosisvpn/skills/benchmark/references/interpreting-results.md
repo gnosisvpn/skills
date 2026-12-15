@@ -4,16 +4,16 @@
 
 | field | meaning |
 | --- | --- |
-| `connect_seconds` | `connect` issued until status first shows `connected` |
-| `phases` | observed steps with seconds in each (`label` is the readable step, `raw` the status label) |
-| `setup_seconds` | connect time minus `payment_wait_seconds` (`null` on failure) |
-| `setup_restarts` | times the `securing` step reappeared (setup retried in place) |
-| `last_step` | the last step observed; for a failure, where the attempt was stuck |
-| `payment_wait_seconds` | seconds in labels containing `awaiting_payment` or `paying` |
-| `log_retries` | count of `connection failed - retrying in place` in the worker log written during the attempt (`null` if the log dir was not found) |
+| `connect_seconds` | worker-log total (`connect_source: log`), or `connect` issued until status shows `connected` (`poll`) |
+| `steps` | `to_request`, `to_proof`, `proof`, `relay_mined`, `exit_confirm` seconds of the attempt that connected (`null` without a log) |
+| `phases` | observed status steps with seconds in each (`label` readable, `raw` the status label) |
+| `last_step` | the last status step observed; for a failure, where the attempt was stuck |
+| `rejects` | `reason=UnacceptablePixParams` lines during the attempt |
+| `log_retries` | `connection failed - retrying in place` lines during the attempt |
+| `setup_restarts` | times the `securing` step reappeared |
 | `reconnects` | transitions into `reconnecting` seen while polling |
-| `retries` | the larger of `log_retries + reconnects` and `setup_restarts + reconnects` |
-| `issues` | `ConnectIssue` kinds seen (PeersUnavailable, ExitUnreachable, PaymentRouteUnavailable, RegistrationFailed, PaymentFailed, InsufficientFunds, TunnelUnverified, Internal) |
+| `retries` | the largest of extra WG opens, `log_retries` and `setup_restarts`, plus `reconnects` |
+| `issues` | `ConnectIssue` kinds seen (peers_unavailable, exit_unreachable, payment_route_unavailable, registration_failed, payment_failed, insufficient_funds, tunnel_unverified, internal) |
 | `pix` | `chunks_committed/paid/failed` and `cost` from `nerd-stats` after connecting |
 | `error` | `timeout`, `other_vpn_active`, `destinationnotfound`, `destinationambiguous`, `unabletoconnect`, or a status error |
 
@@ -25,8 +25,12 @@
 - Registration and session opens back off from 1s to 10s, so a long
   `opening_ping` or `register` phase with `retries > 0` points at an exit or
   route problem; use `gnosisvpn:debug`.
-- A long `awaiting_payment` phase means the exit holds the handshake until it
-  sees the PIX deposit. The client gives up after 90s of silence.
+- A long `mined` step is the deposit waiting for the chain; a long `confirm`
+  is the exit waiting for enough blocks to trust it. Neither is client time.
+- `rejects > 0` means the exit refused the session's PIX terms and the client
+  started over; compare totals with and without rejects separately.
+- The client gives up after 90 s without a payment hold; a lost deposit
+  request shows as a connect close to that.
 - Small samples (3 runs) give rough averages. Say so; report min and max next
   to the average.
 - Failure rows count toward `attempts` and `retries_total` but not toward

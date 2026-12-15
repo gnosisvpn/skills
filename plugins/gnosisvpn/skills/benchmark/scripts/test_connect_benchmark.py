@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import connect_benchmark as cb  # noqa: E402
 
 FAKE_CTL = r'''#!{python}
-import json, os, sys
+import json, os, sys, time
+from datetime import datetime, timezone
 a = sys.argv[1:]
 cmd = []
 i = 0
@@ -38,9 +39,14 @@ elif c == "connect":
     if sc.get("other_vpn"):
         print(json.dumps({"type": "connect", "data": "OtherVpnActive"})); save(); sys.exit(0)
     st["mode"] = "connecting"; st["idx"] = 0
-    for _ in range(sc.get("retry_lines", 0)):
+    now = time.time()
+    if sc.get("retry_lines") or sc.get("log_lines"):
         with open(os.path.join(sc["log_dir"], "worker.log.2026-01-01"), "a") as f:
-            f.write("WARN connection failed - retrying in place\n")
+            for _ in range(sc.get("retry_lines", 0)):
+                f.write("2026-01-01T00:00:00.000000Z  WARN connection failed - retrying in place\n")
+            for offset, msg in sc.get("log_lines", []):
+                stamp = datetime.fromtimestamp(now + offset, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+                f.write(f"\x1b[2m{stamp}\x1b[0m  INFO gnosis_vpn_lib::core: {msg}\n")
     print(json.dumps({"type": "connect", "data": "Connecting"})); save()
 elif c == "disconnect":
     st["disconnects"] += 1; st["mode"] = "idle"; save()
@@ -66,6 +72,29 @@ SEQ_OK = [
 ]
 
 
+LOG_OK = [
+    [0.0, "establishing connection to new destination destination=node-a"],
+    [1.0, "generated client SSA commitment and deposit address ssa_index=1"],
+    [1.9, "wg session open elapsed_ms=1900"],
+    [10.5, "Curvy proof timing circuit=\"pix-aggregation\" total_ms=1500"],
+    [18.5, "single deposit flushed successfully amount=5.9 wxHOPR"],
+    [28.0, "connection established successfully conn=node-a"],
+]
+
+LOG_REJECTED = [
+    [0.0, "establishing connection to new destination destination=node-a"],
+    [1.0, "generated client SSA commitment and deposit address ssa_index=1"],
+    [1.9, "wg session open elapsed_ms=1900"],
+    [3.5, "received post-establishment session error naming the challenge of this Session - closing it reason=UnacceptablePixParams"],
+    [5.0, "connection failed - retrying in place"],
+    [7.0, "generated client SSA commitment and deposit address ssa_index=1"],
+    [8.0, "wg session open elapsed_ms=1000"],
+    [16.0, "Curvy proof timing circuit=\"pix-aggregation\" total_ms=2000"],
+    [30.0, "requeued deposit flushed successfully amount=5.9 wxHOPR"],
+    [40.0, "connection established successfully conn=node-a"],
+]
+
+
 def seq_fix(seq):
     # fake ctl builds {"type": ...}; scenario uses "t" for brevity
     return [{("type" if k == "t" else k): v for k, v in s.items()} for s in seq]
@@ -85,7 +114,8 @@ class FakeCtlCase(unittest.TestCase):
         self.out = self.tmp / "out.json"
 
     def scenario(self, **kw):
-        sc = {"destinations": ["node-a", "node-b"], "sequence": seq_fix(SEQ_OK), "log_dir": str(self.log_dir)}
+        sc = {"destinations": ["node-a", "node-b"], "sequence": seq_fix(SEQ_OK), "log_dir": str(self.log_dir),
+              "log_lines": LOG_OK}
         sc.update(kw)
         Path(os.environ["FAKE_SCENARIO"]).write_text(json.dumps(sc))
 
@@ -129,7 +159,11 @@ class FakeCtlCase(unittest.TestCase):
         self.assertEqual(data["summary"]["node-a"]["successes"], 2)
         self.assertEqual(data["summary"]["node-b"]["attempts"], 2)
         s = data["samples"]["node-a"][0]
-        self.assertGreater(s["payment_wait_seconds"], 0)
+        self.assertEqual(s["connect_source"], "log")
+        self.assertAlmostEqual(s["connect_seconds"], 28.0, places=2)
+        self.assertEqual(s["steps"], {"to_request": 1.0, "to_proof": 8.0, "proof": 1.5,
+                                      "relay_mined": 8.0, "exit_confirm": 9.5})
+        self.assertEqual(s["retries"], 0)
         self.assertEqual(s["pix"]["chunks_paid"], 3)
         self.assertLessEqual(data["summary"]["node-a"]["connect_min"], data["summary"]["node-a"]["connect_max"])
         self.assertEqual(self.state()["connects"], 4)
@@ -143,8 +177,29 @@ class FakeCtlCase(unittest.TestCase):
         self.assertIn("other_vpn_active", err)
         self.assertEqual(self.state()["connects"], 1)
 
+    def test_rejection_counts_as_retry_and_steps_follow_the_last_attempt(self):
+        self.scenario(destinations=["node-a"], log_lines=LOG_REJECTED)
+        rc, out, _ = self.run_main("--yes-spend", "--runs", "1", "--max-connects", "1")
+        self.assertEqual(rc, 0)
+        s = json.loads(self.out.read_text())["samples"]["node-a"][0]
+        self.assertEqual(s["rejects"], 1)
+        self.assertEqual(s["retries"], 1)
+        self.assertAlmostEqual(s["connect_seconds"], 40.0, places=2)
+        self.assertEqual(s["steps"]["to_request"], 7.0)
+        self.assertEqual(s["steps"]["exit_confirm"], 10.0)
+        self.assertIn("rejects", out)
+
+    def test_without_worker_log_totals_come_from_polling(self):
+        self.scenario(destinations=["node-a"], log_lines=[], log_dir=str(self.tmp / "missing"))
+        rc, out, _ = self.run_main("--yes-spend", "--runs", "1", "--max-connects", "1")
+        self.assertEqual(rc, 0)
+        s = json.loads(self.out.read_text())["samples"]["node-a"][0]
+        self.assertEqual(s["connect_source"], "poll")
+        self.assertIsNone(s["steps"])
+        self.assertIn("no worker log", out)
+
     def test_log_retries_counted(self):
-        self.scenario(retry_lines=2, destinations=["node-a"])
+        self.scenario(retry_lines=2, destinations=["node-a"], log_lines=[])
         rc, _, _ = self.run_main("--yes-spend", "--runs", "1", "--max-connects", "1")
         self.assertEqual(rc, 0)
         s = json.loads(self.out.read_text())["samples"]["node-a"][0]
@@ -180,14 +235,13 @@ class FakeCtlCase(unittest.TestCase):
             {"t": "connecting", "phase": {"type": "awaiting_payment"}, "step": {"type": "paying_payment", "x": {"type": "sent"}}},
             {"t": "connected"},
         ]
-        self.scenario(destinations=["node-a"], sequence=seq_fix(real))
+        self.scenario(destinations=["node-a"], sequence=seq_fix(real), log_lines=[])
         rc, out, _ = self.run_main("--runs", "1", "--yes-spend", "--max-connects", "1")
         self.assertEqual(rc, 0)
         sample = json.loads(self.out.read_text())["samples"]["node-a"][0]
         self.assertEqual(sample["log_retries"], 0)
         self.assertEqual(sample["retries"], 1)
         self.assertEqual(sample["setup_restarts"], 1)
-        self.assertGreaterEqual(sample["setup_seconds"], 0)
         self.assertEqual(sample["issues"], ["exit_unreachable"])
         labels = [p["label"] for p in sample["phases"]]
         self.assertIn("securing", labels)
@@ -211,26 +265,29 @@ class UnitCase(unittest.TestCase):
         self.assertEqual([p["label"] for p in parts], ["connecting/a", "connecting/awaiting_payment", "connected"])
         self.assertAlmostEqual(parts[1]["seconds"], 2.0)
 
-    def test_payment_label(self):
-        self.assertTrue(cb.is_payment_label("connecting/x/paying:requested"))
-        self.assertTrue(cb.is_payment_label("Connecting/AwaitingPayment"))
-        self.assertFalse(cb.is_payment_label("connecting/verify_ping"))
+    def test_timed_lines_strip_colour_and_skip_continuations(self):
+        lines = cb.timed_lines("\x1b[2m2026-12-15T10:10:33.500000Z\x1b[0m  INFO a\n  continued\n")
+        self.assertEqual(len(lines), 1)
+        self.assertAlmostEqual(lines[0][0] % 60, 33.5)
 
     def test_parse_status_case_insensitive(self):
         st = cb.parse_status({"type": "status", "data": {"connection": {"type": "Connected"}}})
         self.assertEqual(st["type"], "connected")
 
-    def test_table_shows_setup_issues_and_where_failures_stuck(self):
+    def test_table_shows_steps_issues_and_where_failures_stuck(self):
         summary = {
-            "exit-a": {"successes": 1, "attempts": 1, "retries_total": 0, "connect_min": 20.0,
-                       "connect_max": 20.0, "connect_avg": 20.0, "setup_avg": 5.0,
-                       "payment_wait_avg": 15.0},
-            "exit-b": {"successes": 0, "attempts": 1, "retries_total": 0, "issues": ["exit_unreachable"],
+            "exit-a": {"successes": 1, "attempts": 1, "retries_total": 0, "rejects_total": 0,
+                       "connect_min": 28.0, "connect_max": 28.0, "connect_avg": 28.0,
+                       "step_avg": {"to_request": 1.0, "to_proof": 8.0, "proof": 1.5,
+                                    "relay_mined": 8.0, "exit_confirm": 9.5}},
+            "exit-b": {"successes": 0, "attempts": 1, "retries_total": 0, "rejects_total": 0,
+                       "issues": ["exit_unreachable"],
                        "failures": [{"error": "timeout", "stuck_at": "checking_exit"}]},
         }
         table = cb.render_table(summary)
-        self.assertIn("setup s", table)
-        self.assertIn("5.00", table)
+        self.assertIn("confirm", table)
+        self.assertIn("9.0", table)
+        self.assertIn("9.5", table)
         self.assertIn("exit_unreachable", table)
         self.assertIn("timeout at checking_exit", table)
 

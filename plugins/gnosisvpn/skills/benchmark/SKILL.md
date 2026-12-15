@@ -3,7 +3,8 @@ name: benchmark
 description: >
   Measure connect times of the installed Gnosis VPN client across its
   destinations: connect each exit several times and report min/max/avg connect
-  time, retries, setup phase breakdown and payment wait. Live runs spend funds
+  time split into worker-log steps (deposit request, proof, mining, exit
+  confirm), retries and exit rejections. Live runs spend funds
   and change routing, so they need the user's explicit go-ahead.
 ---
 
@@ -22,11 +23,19 @@ HOPR protocol questions (sessions, channels, tickets) belong to `hopr:debug`.
 2. **State the cost.** Every connect opens a session and pays via PIX from the
    user's funds, and it changes the machine's routing while connected (traffic
    goes through the exit; any other VPN or session is in the way). Say
-   `destinations x runs = N connects` and agree a cap.
-3. Check the worker is up: `gnosis_vpn-ctl start-client 1h` as a normal user
+   `destinations x runs = N connects` and agree a cap. Without
+   `--destinations` the run covers every configured and discovered exit:
+   prefer a named subset sized to the question.
+3. **Check the funds cover it.** Each connect makes one deposit, and the PIX
+   pool does not refill itself mid-run; a run that drains it ends in
+   `InsufficientFunds` failures that say nothing about connect time. Compare
+   `gnosis_vpn-ctl balance` against N deposits first.
+4. **One client per exit set.** Don't run parallel benchmarks against
+   production exits; run comparison rounds back to back.
+5. Check the worker is up: `gnosis_vpn-ctl start-client 1h` as a normal user
    (root cannot own the worker).
-4. Use the installed `gnosis_vpn-ctl`. A ctl from a different tree can fail on
-   the protocol version (9). Pass `-s <socket>` only if the client uses a
+6. Use the installed `gnosis_vpn-ctl`. A ctl from a different tree can fail on
+   the IPC protocol version. Pass `-s <socket>` only if the client uses a
    non-default socket.
 
 ## Run
@@ -50,23 +59,43 @@ and on exit, Ctrl-C and SIGTERM. Use `--destinations id1 id2` to test a subset.
 
 ## Output
 
-A table per destination: successes, min/max/avg connect seconds, `setup s`
-(connect time minus payment wait: checking_exit, securing, opening_tunnel,
-verifying), `pay-wait s`, retries, and a notes column with the issue kinds
-seen and, for failures, the step the attempt was stuck in (for example
-`timeout at checking_exit` means the exit never answered, `timeout at
-paying_payment_sent` means a payment went out but the exit never confirmed it).
+A table per destination: successes, min/max/avg connect seconds, the average
+step split, retries, rejects, and a notes column with the issue kinds seen
+and, for failures, the step the attempt was stuck in (for example `timeout
+at checking_exit` means the exit never answered, `timeout at
+paying_payment_sent` means a payment went out but the exit never confirmed
+it).
 
-`retries` counts setup restarts (the `securing` step appearing again), runtime
-reconnects and `connection failed - retrying in place` log lines, whichever
-signal saw more. A failed attempt shows 0 retries when the client simply waited
-until the timeout; read the notes column for why.
+Steps come from worker-log timestamps of the attempt that connected (all
+INFO lines):
 
-`--out` JSON (mode 0600) has every sample (readable phase labels plus the raw
-status label, issues, reconnects, log retries, PIX counters) and a per-exit
-`step_avg` with the average seconds spent in each step. Report the table and
-name the raw file; do not paste destination or wallet details beyond what the
-user asked for. See [interpreting results](references/interpreting-results.md).
+| column | from | to |
+| --- | --- | --- |
+| `request` | `establishing connection to new destination` | proof start (`Curvy proof timing` minus `total_ms`) |
+| `proof` | proof start | `Curvy proof timing` |
+| `mined` | proof end | `deposit flushed successfully` |
+| `confirm` | flushed | `connection established successfully` |
+
+The total runs from the first to the last of these lines. A clean connect
+(no retry) is about 28 s; read a slow total through its steps before calling
+it a client regression: `mined` and `confirm` depend on the chain, and every
+reject or retry adds a whole extra attempt.
+
+`retries` counts extra `wg session open` lines (one per attempt),
+`connection failed - retrying in place` lines and restarts of the `securing`
+step, whichever saw more, plus runtime reconnects. `rejects` counts the exit
+refusing the PIX terms (`reason=UnacceptablePixParams`), today the most
+common cause of connects over 30 s.
+
+Without a readable worker log (`ctl info` gives no `worker_log_dir`, or it
+belongs to another user) the total falls back to status polling and the
+notes say so; steps stay empty.
+
+`--out` JSON (mode 0600) has every sample (steps, readable status phases
+plus the raw status label, issues, reconnects, rejects, PIX counters) and a
+per-exit `step_avg`. Report the table and name the raw file; do not paste
+destination or wallet details beyond what the user asked for. See
+[interpreting results](references/interpreting-results.md).
 
 ### Exit codes
 
@@ -84,12 +113,11 @@ the first live run.
 
 ## Limits to state in the report
 
-- Timing accuracy is about the poll interval (default 250 ms), measured on the
-  script's own monotonic clock. The client exposes no per-phase timestamps.
-- The `since` field in status is not used: whether it resets on every state
-  change was not verified.
-- "Payment wait" is a proxy (time in `awaiting_payment` / `paying` phases until
-  Connected) and the PIX counters come from `nerd-stats`. On-chain payment
-  arrival is out of scope; it needs a Blokli or chain query.
-- JSON shapes of `destinations` and `nerd-stats` were not verified against a
-  live client; the script is tolerant, but check the first dry run's list.
+- Steps depend on the log lines above. A renamed line leaves its step empty;
+  check `steps` in the raw file after the first live run.
+- Status phases are sampled at the poll interval (default 250 ms) and serve
+  only the failure notes.
+- Each connect is a fresh paid connect: a user disconnect drops the paid
+  session the client would otherwise resume.
+- On-chain timing beyond `deposit flushed successfully` needs a Blokli or
+  chain query.

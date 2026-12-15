@@ -2,8 +2,10 @@
 """Connect-time benchmark for the installed Gnosis VPN client.
 
 Iterates over destinations (`gnosis_vpn-ctl destinations`), connects N times
-each, polls `gnosis_vpn-ctl -o json status`, and reports per exit the
-min/max/avg connect time, retries, phase/step breakdown and payment wait.
+each, polls `gnosis_vpn-ctl -o json status` for the outcome, and reports per
+exit the min/max/avg connect time split into worker-log steps (deposit
+request, proof, relay and mining, exit confirm) plus retries and exit
+rejections.
 
 Connecting spends funds (PIX payments) and changes routing. The script is a
 dry run unless `--yes-spend` AND `--max-connects` are both given. It always
@@ -19,12 +21,23 @@ import statistics
 import subprocess
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 POLL_DEFAULT = 0.25
 CONNECT_TIMEOUT_DEFAULT = 120.0  # client HANDSHAKE_DEADLINE is 90s
 DISCONNECT_TIMEOUT = 30.0
 RETRY_LOG_LINE = "connection failed - retrying in place"
+START_LINE = "establishing connection to new destination"
+REQUEST_LINE = "generated client SSA commitment and deposit address"
+PROOF_LINE = "Curvy proof timing"
+FLUSHED_LINE = "deposit flushed successfully"
+CONNECTED_LINE = "connection established successfully"
+WG_OPEN_LINE = "wg session open"
+REJECT_LINE = "reason=UnacceptablePixParams"
+STEP_NAMES = ("to_request", "to_proof", "proof", "relay_mined", "exit_confirm")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+LOG_TS = re.compile(r"^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d+))?Z?\s")
 PIX_KEYS = ("chunks_committed", "chunks_paid", "chunks_failed", "cost")
 
 
@@ -130,11 +143,6 @@ def state_label(st: dict) -> str:
     return "/".join(p for p in (st["type"], st["phase"], st["step"]) if p)
 
 
-def is_payment_label(label: str) -> bool:
-    n = norm(label)
-    return "awaitingpayment" in n or "paying" in n
-
-
 def short_label(label: str) -> str:
     """Readable step name: 'connecting/type:verify_ping/type:paying_payment:type:requested'
     -> 'paying_payment_requested' (the user-facing step wins over the phase)."""
@@ -154,27 +162,92 @@ def breakdown(observations: list[tuple[float, str]], end: float) -> list[dict]:
     return out
 
 
-def latest_worker_log(ctl: Ctl) -> Path | None:
+def worker_log_dir(ctl: Ctl) -> Path | None:
     try:
         _, obj, _ = ctl.run("info")
-        log_dir = (data_of(obj) or {}).get("worker_log_dir")
     except CtlError:
         return None
-    if not log_dir:
+    log_dir = (data_of(obj) or {}).get("worker_log_dir")
+    return Path(log_dir) if log_dir else None
+
+
+def latest_worker_log(log_dir: Path | None) -> Path | None:
+    if log_dir is None:
         return None
-    files = sorted(Path(log_dir).glob("worker.log*"), key=lambda p: p.stat().st_mtime)
+    files = sorted(log_dir.glob("worker.log*"), key=lambda p: p.stat().st_mtime)
     return files[-1] if files else None
 
 
-def log_retries_since(path: Path | None, offset: int) -> int | None:
-    if path is None:
-        return None
-    try:
-        with path.open("rb") as fh:
-            fh.seek(offset)
-            return fh.read().decode("utf-8", "replace").count(RETRY_LOG_LINE)
-    except OSError:
-        return None
+def read_new_log(start_file: Path | None, offset: int, end_file: Path | None) -> str:
+    """Log text written during an attempt; reads both files when the daily log rotated mid-attempt."""
+    text = ""
+    for path, skip in ((start_file, offset), (end_file if end_file != start_file else None, 0)):
+        if path is None:
+            continue
+        try:
+            with path.open("rb") as fh:
+                fh.seek(skip)
+                text += fh.read().decode("utf-8", "replace")
+        except OSError:
+            pass
+    return text
+
+
+def timed_lines(text: str) -> list[tuple[float, str]]:
+    out = []
+    for raw in text.splitlines():
+        line = ANSI.sub("", raw)
+        m = LOG_TS.match(line)
+        if not m:
+            continue
+        stamp = datetime.strptime(m.group(1), "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+        frac = float(f"0.{m.group(2)}") if m.group(2) else 0.0
+        out.append((stamp.timestamp() + frac, line))
+    return out
+
+
+def first_after(lines: list[tuple[float, str]], needle: str, after: float):
+    for t, line in lines:
+        if t >= after and needle in line:
+            return t, line
+    return None, None
+
+
+def log_steps(lines: list[tuple[float, str]]) -> dict:
+    """Counters plus the step split of the attempt that connected last, from worker-log timestamps."""
+    out = {
+        "log_retries": sum(RETRY_LOG_LINE in line for _, line in lines),
+        "wg_opens": sum(WG_OPEN_LINE in line for _, line in lines),
+        "rejects": sum(REJECT_LINE in line for _, line in lines),
+    }
+    starts = [t for t, line in lines if START_LINE in line]
+    connected = [t for t, line in lines if CONNECTED_LINE in line]
+    if not starts or not connected:
+        return out
+    start, done = starts[0], connected[-1]
+    requests = [t for t, line in lines if REQUEST_LINE in line and t <= done]
+    if not requests:
+        return out
+    # The last deposit request before connecting belongs to the attempt that succeeded.
+    request = requests[-1]
+    proof_end, proof_line = first_after(lines, PROOF_LINE, request)
+    if proof_end is None:
+        return out
+    flushed, _ = first_after(lines, FLUSHED_LINE, proof_end)
+    if flushed is None:
+        return out
+    m = re.search(r"total_ms=(\d+)", proof_line)
+    proof = int(m.group(1)) / 1000 if m else 0.0
+    steps = {
+        "to_request": request - start,
+        "to_proof": proof_end - proof - request,
+        "proof": proof,
+        "relay_mined": flushed - proof_end,
+        "exit_confirm": done - flushed,
+    }
+    out["steps"] = {k: round(v, 3) for k, v in steps.items()}
+    out["log_total"] = round(done - start, 3)
+    return out
 
 
 def log_size(path: Path | None) -> int:
@@ -198,9 +271,10 @@ def disconnect(ctl: Ctl, poll: float) -> bool:
     return False
 
 
-def one_attempt(ctl: Ctl, dest: str, args, log_path: Path | None) -> dict:
+def one_attempt(ctl: Ctl, dest: str, args, log_dir: Path | None) -> dict:
     sample: dict = {"destination": dest, "ok": False}
-    offset = log_size(log_path)
+    log_file = latest_worker_log(log_dir)
+    offset = log_size(log_file)
     start = time.monotonic()
     rc, obj, raw = ctl.run("connect", dest)
     resp = norm(raw)
@@ -254,25 +328,28 @@ def one_attempt(ctl: Ctl, dest: str, args, log_path: Path | None) -> dict:
         p["raw"] = p["label"]
         p["label"] = short_label(p["raw"])
     sample["ok"] = connected_at is not None
-    sample["connect_seconds"] = (connected_at - start) if connected_at else None
     sample["phases"] = [
         {"label": p["label"], "raw": p["raw"], "seconds": round(p["seconds"], 3)} for p in parts
     ]
-    sample["payment_wait_seconds"] = round(
-        sum(p["seconds"] for p in parts if is_payment_label(p["label"])), 3
-    )
+    sample["last_step"] = parts[-1]["label"] if parts else None
     sample["reconnects"] = reconnects
     sample["issues"] = issues
-    sample["log_retries"] = log_retries_since(log_path, offset)
-    # The client retries setup in place: the 'securing' step shows up again. Count
-    # whichever signal saw more, so retries are not understated when logs are missing.
+
+    log = log_steps(timed_lines(read_new_log(log_file, offset, latest_worker_log(log_dir)))) if log_file else {}
+    sample["log_found"] = log_file is not None
+    sample["log_retries"] = log.get("log_retries")
+    sample["rejects"] = log.get("rejects")
+    sample["steps"] = log.get("steps")
+    # Every connect attempt opens one WG session; extra opens are retries, whatever caused them.
+    wg_retries = max(0, (log.get("wg_opens") or 0) - 1)
     restarts = max(0, sum(1 for p in parts if p["label"] == "securing") - 1)
     sample["setup_restarts"] = restarts
-    sample["retries"] = max((sample["log_retries"] or 0) + reconnects, restarts + reconnects)
-    sample["setup_seconds"] = (
-        round(sample["connect_seconds"] - sample["payment_wait_seconds"], 3) if connected_at else None
-    )
-    sample["last_step"] = parts[-1]["label"] if parts else None
+    sample["retries"] = max(wg_retries, log.get("log_retries") or 0, restarts) + reconnects
+
+    polled = (connected_at - start) if connected_at else None
+    has_log_total = sample["ok"] and log.get("log_total") is not None
+    sample["connect_seconds"] = log["log_total"] if has_log_total else polled
+    sample["connect_source"] = "log" if has_log_total else "poll"
     if sample["ok"]:
         try:
             _, nobj, _ = ctl.run("nerd-stats")
@@ -285,12 +362,11 @@ def one_attempt(ctl: Ctl, dest: str, args, log_path: Path | None) -> dict:
 def summarize(samples: list[dict]) -> dict:
     ok = [s for s in samples if s["ok"]]
     times = [s["connect_seconds"] for s in ok]
-    pays = [s["payment_wait_seconds"] for s in ok]
-    setups = [s["setup_seconds"] for s in ok if s.get("setup_seconds") is not None]
     out = {
         "attempts": len(samples),
         "successes": len(ok),
         "retries_total": sum(s.get("retries", 0) for s in samples),
+        "rejects_total": sum(s.get("rejects") or 0 for s in samples),
     }
     issues = sorted({str(i) for s in samples for i in s.get("issues", [])})
     if issues:
@@ -300,23 +376,16 @@ def summarize(samples: list[dict]) -> dict:
         out["failures"] = [
             {"error": s.get("error"), "stuck_at": s.get("last_step")} for s in failed
         ]
-    if ok:
-        steps: dict[str, list[float]] = {}
-        for s in ok:
-            per: dict[str, float] = {}
-            for p in s["phases"]:
-                if p["label"] != "connected":
-                    per[p["label"]] = per.get(p["label"], 0.0) + p["seconds"]
-            for k, v in per.items():
-                steps.setdefault(k, []).append(v)
-        out["step_avg"] = {k: round(statistics.fmean(v), 2) for k, v in steps.items()}
+    if any(s.get("connect_source") == "poll" for s in ok):
+        out["poll_only"] = True
+    with_steps = [s["steps"] for s in ok if s.get("steps")]
+    if with_steps:
+        out["step_avg"] = {k: round(statistics.fmean(st[k] for st in with_steps), 2) for k in STEP_NAMES}
     if times:
         out.update(
-            setup_avg=statistics.fmean(setups) if setups else None,
             connect_min=min(times),
             connect_max=max(times),
             connect_avg=statistics.fmean(times),
-            payment_wait_avg=statistics.fmean(pays),
         )
     return out
 
@@ -324,22 +393,30 @@ def summarize(samples: list[dict]) -> dict:
 def render_table(summary: dict[str, dict]) -> str:
     head = (
         f"{'destination':<28} {'ok':>5} {'min s':>7} {'max s':>7} {'avg s':>7} "
-        f"{'setup s':>8} {'pay-wait s':>10} {'retries':>7}  notes"
+        f"{'request':>7} {'proof':>6} {'mined':>6} {'confirm':>7} {'retries':>7} {'rejects':>7}  notes"
     )
     rows = [head, "-" * len(head)]
     for dest, s in summary.items():
         f = lambda k: f"{s[k]:.2f}" if s.get(k) is not None else "-"  # noqa: E731
+        st = s.get("step_avg", {})
+        g = lambda k: f"{st[k]:.1f}" if k in st else "-"  # noqa: E731
+        request = f"{st['to_request'] + st['to_proof']:.1f}" if st else "-"
         notes = list(s.get("issues", []))
+        if s.get("poll_only"):
+            notes.append("no worker log: totals from status polling")
         for fail in s.get("failures", []):
             notes.append(f"{fail['error']} at {fail['stuck_at']}")
         rows.append(
             f"{dest[:28]:<28} {s['successes']}/{s['attempts']:<3} {f('connect_min'):>7} "
-            f"{f('connect_max'):>7} {f('connect_avg'):>7} {f('setup_avg'):>8} "
-            f"{f('payment_wait_avg'):>10} {s['retries_total']:>7}  {'; '.join(notes)}"
+            f"{f('connect_max'):>7} {f('connect_avg'):>7} {request:>7} {g('proof'):>6} "
+            f"{g('relay_mined'):>6} {g('exit_confirm'):>7} {s['retries_total']:>7} "
+            f"{s['rejects_total']:>7}  {'; '.join(notes)}"
         )
     rows.append("")
-    rows.append("setup s = connect time minus payment wait (checking_exit, securing, opening_tunnel, verifying).")
-    rows.append("Per-step averages are in the raw file under summary.<exit>.step_avg.")
+    rows.append("Step averages over successful connects, from worker-log timestamps:")
+    rows.append("  request = connect until proof start, proof = Curvy proof,")
+    rows.append("  mined = proof end until the deposit is flushed on chain, confirm = flushed until connected.")
+    rows.append("rejects = exit refused the PIX terms (UnacceptablePixParams); each one costs a retry.")
     return "\n".join(rows)
 
 
@@ -408,14 +485,14 @@ def main(argv=None) -> int:
         raise _Interrupted()
 
     signal.signal(signal.SIGTERM, _on_signal)
-    log_path = latest_worker_log(ctl)
+    log_dir = worker_log_dir(ctl)
     samples: dict[str, list[dict]] = {d: [] for d in dests}
     status = 0
     try:
         for dest in dests:
             for _ in range(args.runs):
                 try:
-                    sample = one_attempt(ctl, dest, args, log_path)
+                    sample = one_attempt(ctl, dest, args, log_dir)
                 finally:
                     disconnect(ctl, args.poll)
                 samples[dest].append(sample)
