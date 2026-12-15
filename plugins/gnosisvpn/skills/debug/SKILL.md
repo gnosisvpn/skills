@@ -58,6 +58,7 @@ counterpart is hoprnet/hoprnet#8410.
    and the smallest next check. State-changing fixes are written as exact
    commands for the user, marked as state-changing.
 
-Items marked (inferred) in the references were not verified in source;
-confirm before relying on them. Sibling skills: connect-time benchmark and
+Each reference names the commit it was checked against. Source moves on:
+confirm a constant, path or log line on the deployed tag before relying on
+it. Sibling skills: connect-time benchmark and
 GUI/PR-screenshot skills in this plugin.

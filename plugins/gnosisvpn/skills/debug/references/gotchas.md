@@ -4,12 +4,13 @@
 hoprd and gnosis_vpn-client must be built against the same hopr-lib commit.
 A mismatch shows as "invalid start protocol version", `Message.version`
 deserialize errors and destinations stuck at "Needs channel" (check in the
-testenv README). The IPC protocol (currently 9) must also match between ctl
-and root.
+testenv README). The IPC protocol version must also match between ctl and
+root.
 
 ## Client
 - Connect is async; poll status. Refused if another VPN is up
-  (`OtherVpnActive`); `DestinationAmbiguous` when several paths match.
+  (`OtherVpnActive`); `DestinationAmbiguous` when a bare exit address matches
+  the same exit at several hop counts (use one of the returned ids).
 - After 3 failed in-place retries the worker restarts: status briefly
   `WorkerRestarting` (75) or `WorkerOffline` (69).
 - `mode bootstrap` restarts the worker and drops the connection.
@@ -19,7 +20,8 @@ and root.
   Linux only.
 
 ## Desktop app
-- Window starts hidden and closes to the tray; show it from the tray menu.
+- Closing the window hides it to the tray. It starts hidden only with "start
+  minimized" on and a tray host present; show it from the tray menu.
   Without a live socket it shows the service-not-running screen.
 - Env and flag overrides (`GNOSISVPN_SOCKET_PATH`, `--socket-path`) work only
   from a terminal launch, not Finder.

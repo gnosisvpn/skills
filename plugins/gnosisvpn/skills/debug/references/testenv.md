@@ -1,9 +1,11 @@
 # Testenv (local reproduction)
 
+Checked against `gnosis_vpn-testenv` main at `e9caeb6`.
+
 `gnosis_vpn-testenv` runs a local HOPR localcluster (hoprd native on the
 host, default CLUSTER_SIZE=3, anvil chain, Blokli on :8080), dockerised exits
 (`gnosis_vpn-server`), a dockerised client, a target container, a metrics
-stack, a regression suite T01-T32, PIX tests and browser e2e. Sibling repos
+stack, a regression suite T01-T33, PIX tests and browser e2e. Sibling repos
 must sit next to it (hoprd, gnosis_vpn-server, gnosis_vpn-client); override
 with `HOPRD_DIR`, `GVPN_SERVER_DIR`, `GVPN_CLIENT_DIR`.
 
@@ -32,12 +34,11 @@ with `HOPRD_DIR`, `GVPN_SERVER_DIR`, `GVPN_CLIENT_DIR`.
   container).
 - hoprd and client must share the hopr-lib commit (see
   [gotchas](gotchas.md#version-mismatch)).
-- Exit API and WireGuard ports in testenv were not confirmed (server justfile
-  maps 8000 and 51821/udp, inferred).
 
 ## Client system tests (client repo)
 `just system-tests` in `gnosis_vpn-client` is Linux only (useradd), uses
 sudo, needs `SYSTEM_TEST_HOPRD_ID`, `_ID_PASSWORD`, `_NETWORK`,
-`_WORKER_BINARY`, `_ROOT_BINARY`, `_CTL_BINARY`, runs against a live Blokli.
+`_WORKER_BINARY`, `_ROOT_BINARY`, `_CTL_BINARY`, `_SMOKE_TEST_SCRIPT`, runs
+against a live Blokli.
 `gnosis_vpn-system_tests/src/fixtures/control_client.rs` is the reference
 ctl/IPC driver.

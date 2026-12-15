@@ -6,10 +6,14 @@ the PIX pool through the Curvy relayer side-car; the exit serves once it sees
 the deposit on chain. The exit is paid per downstream packet via deposits to
 a stealth address, swept into its Safe. Mismatched pool or price between
 client and exit means no settlement; a mismatched curve suite gives "refusing
-a client offering a PIX curve suite"; `UnacceptablePixParams` is a quota
-outside the exit's 0 to 1 MiB limit. Curvy shield needs
-`HOPRD_CURVY_SCOPE_AGGREGATOR`, otherwise the first shield fails with
-`NonExistentKey()`.
+a client offering a PIX curve suite"; `UnacceptablePixParams` is the exit
+refusing the session's PIX terms (or requiring PIX the client did not offer);
+the client log names only the reason, not the parameter. It also arrives
+after establishment (`received post-establishment session error ...
+reason=UnacceptablePixParams`), which closes the session and retries the
+connect. In testenv only, a Curvy shield needs
+`HOPRD_CURVY_SCOPE_AGGREGATOR` (set by `up-pix-curvy`), otherwise the first
+shield fails with `NonExistentKey()`.
 
 Pool funding is separate: `fundpixpool` shields wxHOPR from the Safe into the
 pool (state-changing).
@@ -23,7 +27,7 @@ pool (state-changing).
   tunnel ping after the hold. Lines: `exit holds the handshake until it
   confirms the payment`, `holding user traffic until the exit confirms the
   payment`, `ping through the tunnel failed - will retry`, `PIX deposit failed
-  during payment hold`. Time from AwaitingPayment start to Connected is the
+  during payment hold - reconnecting`. Time from AwaitingPayment start to Connected is the
   practical payment latency; on-chain confirmation needs a chain query.
 
 ## Funding state

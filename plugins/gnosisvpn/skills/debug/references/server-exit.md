@@ -1,13 +1,18 @@
 # Server (exit)
 
+Checked against `gnosis_vpn-server` main at `3680217`.
+
 `gnosis_vpn-server` runs next to a WireGuard server and manages peers. Rust
 with a rocket HTTP API: register, unregister, per-client status, versioned
 status, ping, `/metrics`, `/versions` (`src/runner.rs`).
 
 ## Discovery and selection
-No discovery code in the server repo (inferred: exits register through
-hoprd/hopli and the client learns of them from Blokli). Destination ids look
-like `node-<peer-id>`; the client picks one with `ctl connect <id>`.
+No discovery code in the server repo. Operators publish a `gvpn:exit` entry
+in the on-chain service registry with `hopli service register`; Blokli
+indexes it and the client reads it through `edgli`, next to the exits in
+its config. Destination ids are config keys, or `<name slug or checksum
+address>-<4-char hash>` for discovered exits; the client picks one with
+`ctl connect <id>`.
 
 ## Capacity
 Capacity is the size of `allowed_client_ips`. A cleanup job drops clients
@@ -18,7 +23,7 @@ every `client_cleanup_interval_s` (default 180). Status reports
 `(total-available)/total`.
 
 ## Logs, metrics, config
-- `RUST_LOG` via `tracing_subscriber::fmt::init()`; logs go to stderr, so read
+- `RUST_LOG` via `tracing_subscriber::fmt::init()`; logs go to stdout, so read
   them wherever the exit's supervisor (systemd, docker) keeps them.
 - `/metrics` exposes only `gnosisvpn_registered_clients` (peer count from
   `wg show`).
@@ -27,10 +32,15 @@ every `client_cleanup_interval_s` (default 180). Status reports
   key: do not read it.
 - CLI (root): `gnosis_vpn-server -c config.toml status --json`;
   `register <PUBKEY>` is state-changing.
-- Docs mismatch: README says HTTP on :1429, the docker recipe publishes
-  8000.
+- `serve --sync-wg-interface` makes the server own the WireGuard interface
+  (`wg-quick up` at start, `down` on exit) and save peers into the WG conf;
+  without it, peers are only added with `wg set`. The cleanup job runs only
+  with `--periodically-run-cleanup`.
+- The listen default is `127.0.0.1:8000`; the README's `0.0.0.0:1429` is
+  stale, and the docker config uses `0.0.0.0:8000`.
 
 ## Build
 `just build` (nix, static x86_64), `just docker-build`, `just docker-run`
-(needs `PRIVATE_KEY`, ports 8000 and 51821/udp, NET_ADMIN). No test recipe in
+(needs `PRIVATE_KEY`, publishes 8000 and host 51821/udp to container
+51820, NET_ADMIN). No test recipe in
 the justfile.
