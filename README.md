@@ -14,7 +14,7 @@ instead of repeating it.
 | `benchmark` | Connect to each destination several times and report min/max/avg connect time, retries, setup time and payment wait. Spends funds: asks first. |
 | `gui` | Run, drive and screenshot the desktop app UI from the repo's own mock, and show what a PR changes in it. No client and no funds. |
 
-Related: [hoprnet/hoprnet#8410](https://github.com/hoprnet/hoprnet/issues/8410),
+Related: [`hopr:debug`](https://github.com/hoprnet/skills/tree/main/plugins/hopr/skills/debug),
 the hoprnet-side debugging skill.
 
 ## Install and use

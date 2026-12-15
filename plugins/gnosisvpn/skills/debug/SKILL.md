@@ -31,7 +31,8 @@ established. Hand off when: the client reaches `Connecting` but session
 open, relay or return path fails below the exit API, hoprd logs show packet
 or ticket errors, or hoprd and the client disagree on protocol version.
 Report back the last boundary supported by evidence. The hoprnet-side
-counterpart is hoprnet/hoprnet#8410.
+counterpart is
+[`hopr:debug`](https://github.com/hoprnet/skills/tree/main/plugins/hopr/skills/debug).
 
 ## Triage: symptom, where to look
 
