@@ -136,6 +136,17 @@ InsufficientFunds, TunnelUnverified, Internal.
   root's environment.
 - Grep by log string: the state machine is spread over
   `connection/up/runner.rs` and `core/mod.rs`, both large.
+- The root log has no PIX lines. In the worker log, `grep -i pix` matches
+  nearly every DEBUG `on_results … phase=` line (they dump the PIX config).
+  Filter on these instead: target `hopr_strategy::pix` (deposit address,
+  flush result, spend-limit refusal), `session closed` (`reason=Eviction`
+  usually means an unpaid SSA), `post-establishment`, `ConnectionResult`,
+  `WgPumpExited`, `Curvy relayer is unreachable`.
+- `Connection refused (os error 111)` is libp2p peer-dial noise
+  (`DialFailure`); drop it before counting errors.
+- For one run, note the log size (`stat -c %s`) first and read from there
+  with `tail -c +<size+1>`. Rotated logs are compressed: sweep with
+  `find -name '*log*'` and `zgrep`.
 
 ## Build and test
 CI: `nix build -L .#binary-gnosis_vpn-<arch>`, `nix flake check -L`, `nix run

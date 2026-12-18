@@ -44,6 +44,20 @@ every `client_cleanup_interval_s` (default 180). Status reports
 - The listen default is `127.0.0.1:8000`; the README's `0.0.0.0:1429` is
   stale, and the docker config uses `0.0.0.0:8000`.
 
+## hoprd log on a deployed exit
+The client log shows only that a deposit was flushed; whether the exit
+credited it is visible only in the exit's hoprd log (operator access; state
+the host and time window before reading). Logs are JSON:
+`jq -r '.timestamp, .fields.message'`. Per session id (the client
+pseudonym), a paid session logs:
+`retrieved first client SSA commitment and deposit address` →
+`discovered Curvy PIX pending note` → `correlated committed Curvy PIX note` →
+`ssa deposit confirmed`. Unpaid or abandoned: `abandoned ssa commitment was
+already live` plus `session closed reason=PixFailure` (also when the client
+disconnects before committing). A client-side close is `reason=EmptyRead`.
+Community exits run outside the operator inventory: no hoprd log is
+reachable for them.
+
 ## Build
 `just build` (nix, static x86_64), `just docker-build`, `just docker-run`
 (needs `PRIVATE_KEY`, publishes 8000 and host 51821/udp to container
