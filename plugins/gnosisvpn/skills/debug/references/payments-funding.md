@@ -36,6 +36,15 @@ design, not lost funds.
   during payment hold - reconnecting`. Time from AwaitingPayment start to Connected is the
   practical payment latency; on-chain confirmation needs a chain query.
 
+## Curvy fees and the smallest float
+A direct shield nets `gross - gross * depositFee / 10000 -
+pendingNoteCommitment` (wei); a "nets zero" shield error means the amount is
+below that. Live values (deposit and withdrawal fee in bps, protocol fee,
+wxHOPR gas, token 2 on Gnosis) come from Blokli:
+[`scripts/blokli-curvy-fees.sh <network>`](https://github.com/gnosis/gnosis_vpn-client/blob/main/scripts/blokli-curvy-fees.sh)
+in the client repo. `depositFee` is what the curvy-sdk calls
+`depositFeeBps`; per-token gas lives on `curvyVaultToken(tokenId)`.
+
 ## Funding state
 `status .data.run_mode.funding_status` has `traffic` and `gas`; both must be
 `Good`. `ctl balance` shows balances.

@@ -50,6 +50,8 @@ counterpart is
 | No exits listed / none usable / none routable | [client](references/client.md#failures), then [server-exit](references/server-exit.md) |
 | Exit full, slots exhausted | [server-exit](references/server-exit.md#capacity) |
 | Local reproduction needed | [testenv](references/testenv.md) |
+| A user's exported log bundle to read | [log-bundles](references/log-bundles.md) |
+| Did the exit credit the deposit? | [server-exit](references/server-exit.md#hoprd-log-on-a-deployed-exit) |
 | `OtherVpnActive`, `DestinationAmbiguous`, `RootCannotOwnWorker` | [gotchas](references/gotchas.md) |
 
 ## Workflow
